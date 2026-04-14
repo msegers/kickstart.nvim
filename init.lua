@@ -3,30 +3,18 @@
 --  NOTE: Must happen before plugins are loaded (otherwise wrong leader will be used)
 vim.g.mapleader = ','
 vim.g.maplocalleader = ','
-
 -- Set to true if you have a Nerd Font installed and selected in the terminal
 vim.g.have_nerd_font = true
 
--- [[ Setting options ]]
--- See `:help vim.o`
---  For more options, you can see `:help option-list`
-
 -- Make line numbers default
 vim.o.number = true
--- set dark mode for gruvbox theme
-vim.o.background = 'dark'
 -- use spaces instead of tabs when indenting
 vim.o.expandtab = true
 vim.o.tabstop = 8
 vim.o.softtabstop = 2
 vim.o.shiftwidth = 2
--- You can also add relative line numbers, to help with jumping.
---  Experiment for yourself to see if you like it!
--- vim.o.relativenumber = true
-
 -- Enable mouse mode, can be useful for resizing splits for example!
 vim.o.mouse = 'a'
-
 -- Don't show the mode, since it's already in the status line
 vim.o.showmode = false
 
@@ -62,13 +50,6 @@ vim.o.splitright = true
 vim.o.splitbelow = true
 
 -- Sets how neovim will display certain whitespace characters in the editor.
---  See `:help 'list'`
---  and `:help 'listchars'`
---
---  Notice listchars is set using `vim.opt` instead of `vim.o`.
---  It is very similar to `vim.o` but offers an interface for conveniently interacting with tables.
---   See `:help lua-options`
---   and `:help lua-options-guide`
 vim.o.list = true
 vim.opt.listchars = { tab = '» ', trail = '·', nbsp = '␣' }
 
@@ -87,10 +68,7 @@ vim.o.scrolloff = 10
 vim.o.confirm = true
 
 -- [[ Basic Keymaps ]]
---  See `:help vim.keymap.set()`
-
 -- Clear highlights on search when pressing <Esc> in normal mode
---  See `:help hlsearch`
 vim.keymap.set('n', '<Esc>', '<cmd>nohlsearch<CR>')
 
 -- Diagnostic keymaps
@@ -103,10 +81,10 @@ vim.keymap.set('n', '<leader>q', vim.diagnostic.setloclist, { desc = 'Open diagn
 vim.keymap.set('t', '<C-\\>', '<C-\\><C-n>', { desc = 'Exit terminal insert mode' })
 
 -- TIP: Disable arrow keys in normal mode
--- vim.keymap.set('n', '<left>', '<cmd>echo "Use h to move!!"<CR>')
--- vim.keymap.set('n', '<right>', '<cmd>echo "Use l to move!!"<CR>')
--- vim.keymap.set('n', '<up>', '<cmd>echo "Use k to move!!"<CR>')
--- vim.keymap.set('n', '<down>', '<cmd>echo "Use j to move!!"<CR>')
+vim.keymap.set('n', '<left>', '<cmd>echo "Use h to move!!"<CR>')
+vim.keymap.set('n', '<right>', '<cmd>echo "Use l to move!!"<CR>')
+vim.keymap.set('n', '<up>', '<cmd>echo "Use k to move!!"<CR>')
+vim.keymap.set('n', '<down>', '<cmd>echo "Use j to move!!"<CR>')
 
 -- Keybinds to make split navigation easier.
 --  Use CTRL+<hjkl> to switch between windows
@@ -116,10 +94,14 @@ vim.keymap.set('n', '<C-h>', '<C-w><C-h>', { desc = 'Move focus to the left wind
 vim.keymap.set('n', '<C-l>', '<C-w><C-l>', { desc = 'Move focus to the right window' })
 vim.keymap.set('n', '<C-j>', '<C-w><C-j>', { desc = 'Move focus to the lower window' })
 vim.keymap.set('n', '<C-k>', '<C-w><C-k>', { desc = 'Move focus to the upper window' })
+
+vim.keymap.set('n', '<leader>dd', '<cmd> lua vim.diagnostic.open_float() <CR>', { desc = 'toggles local troubleshoot' })
+
+-- TODO: this needs improvement as it's not really history based
 vim.keymap.set('n', 'gn', ':bnext<cr>', { desc = 'Go to next buffer' })
 vim.keymap.set('n', 'gb', ':bprevious<cr>', { desc = 'Go to previous buffer' })
-vim.keymap.set('n', '<leader>dd', '<cmd> lua vim.diagnostic.open_float() <CR>', { desc = 'toggles local troubleshoot' })
 vim.keymap.set('', '<leader>bd', ' :w <bar> %bd <bar> e# <bar> bd# <CR><CR>', { desc = 'Close all buffers but this' })
+
 vim.keymap.set('n', '<leader>t', ':FloatermToggle<CR>', { desc = 'toggle floating terminal' })
 
 -- NOTE: Some terminals have colliding keymaps or are not able to send distinct keycodes
@@ -320,8 +302,10 @@ require('lazy').setup({
         pickers = {
           live_grep = {
             file_ignore_patterns = { 'node_modules', '.git', '.venv', '.next' },
+            additional_args = { '--hidden' },
           },
           find_files = {
+            hidden = true,
             file_ignore_patterns = { 'node_modules', '.git', '.venv', '.next' },
           },
         },
@@ -651,18 +635,126 @@ require('lazy').setup({
   {
     'pmizio/typescript-tools.nvim',
     dependencies = { 'nvim-lua/plenary.nvim', 'neovim/nvim-lspconfig' },
-    opts = {
-      settings = {
-        expose_as_code_action = { 'add_missing_imports', 'remove_unused', 'organize_imports' },
-        -- this has a bug with jsx adding braces to components
-        complete_function_calls = false,
-        code_lens = 'all',
-        jsx_close_tag = {
-          enable = true,
-          filetypes = { 'typescriptreact' },
+    opts = {},
+    config = function()
+      -- pnpm-only override of npm root params (safe for npm/yarn projects)
+      -- Safe pnpm-only override for typescript-tools
+      local ok, Provider = pcall(require, 'typescript-tools.tsserver_provider')
+      if ok then
+        local orig = Provider.make_npm_root_params
+
+        -- Resolve a path from whatever the provider passes (table/string/nil)
+        local function ctx_to_dir(ctx)
+          if type(ctx) == 'string' and ctx ~= '' then
+            return ctx
+          elseif type(ctx) == 'table' then
+            -- common fields we might get
+            if type(ctx.root_dir) == 'string' and ctx.root_dir ~= '' then
+              return ctx.root_dir
+            end
+            if type(ctx.cwd) == 'string' and ctx.cwd ~= '' then
+              return ctx.cwd
+            end
+            if ctx.client and ctx.client.config and type(ctx.client.config.root_dir) == 'string' then
+              return ctx.client.config.root_dir
+            end
+            if ctx.workspace_folders and ctx.workspace_folders[1] then
+              local wf = ctx.workspace_folders[1]
+              if type(wf.name) == 'string' and wf.name ~= '' then
+                return wf.name
+              end
+              if type(wf.uri) == 'string' and wf.uri ~= '' then
+                return vim.uri_to_fname(wf.uri)
+              end
+            end
+            if type(ctx.bufnr) == 'number' then
+              local fname = vim.api.nvim_buf_get_name(ctx.bufnr)
+              if fname ~= '' then
+                return vim.fn.fnamemodify(fname, ':p:h')
+              end
+            end
+            if type(ctx[1]) == 'string' and ctx[1] ~= '' then
+              return ctx[1]
+            end
+          end
+          -- last resort: current buffer dir, then cwd
+          local cur = vim.api.nvim_buf_get_name(0)
+          if cur ~= '' then
+            return vim.fn.fnamemodify(cur, ':p:h')
+          end
+          return vim.loop.cwd()
+        end
+
+        local function is_pnpm_root(dir)
+          if type(dir) ~= 'string' or dir == '' then
+            return false
+          end
+          -- Quick markers
+          local found = vim.fs.find({ 'pnpm-workspace.yaml', 'pnpm-lock.yaml' }, { upward = true, path = dir })
+          if #found > 0 then
+            return true
+          end
+          -- packageManager: "pnpm@x.y.z" in package.json (optional)
+          local pkg = vim.fs.find('package.json', { upward = true, path = dir })[1]
+          if pkg then
+            local f = io.open(pkg, 'r')
+            if f then
+              local s = f:read '*a' or ''
+              f:close()
+              local okj, obj = pcall(vim.json.decode, s)
+              if okj and type(obj) == 'table' and type(obj.packageManager) == 'string' then
+                if obj.packageManager:match '^pnpm@' then
+                  return true
+                end
+              end
+            end
+          end
+          return false
+        end
+
+        Provider.make_npm_root_params = function(ctx)
+          local dir = ctx_to_dir(ctx)
+          if is_pnpm_root(dir) then
+            -- Use pnpm only for pnpm workspaces
+            return 'pnpm', { 'root', '-g' }
+          end
+          -- Non-pnpm projects: original behavior (npm/yarn/etc.)
+          return orig(ctx)
+        end
+      end
+
+      require('typescript-tools').setup {
+        single_file_support = true,
+        settings = {
+          separate_diagnostics_server = true,
+          expose_as_code_action = { 'add_missing_imports', 'remove_unused', 'organize_imports' },
+          -- this has a bug with jsx adding braces to components
+          complete_function_calls = false,
+          code_lens = 'all',
+          jsx_close_tag = {
+            enable = true,
+            filetypes = { 'typescriptreact' },
+          },
+          tsserver = {
+            useProjectReferences = true,
+
+            filetypes = {
+              'typescript',
+              'typescriptreact',
+              'javascript',
+              'javascriptreact',
+            },
+          },
         },
-      },
-    },
+      }
+
+      -- local TsserverProvider = require 'typescript-tools.tsserver_provider'
+      --
+      -- TsserverProvider.make_npm_root_params = function()
+      --   local args = { 'root', '-g' }
+      --   return 'pnpm', args
+      -- end
+    end,
   },
   { -- Autoformat
     'stevearc/conform.nvim',
@@ -750,17 +842,6 @@ require('lazy').setup({
     --- @type blink.cmp.Config
     opts = {
       keymap = {
-        -- 'default' (recommended) for mappings similar to built-in completions
-        --   <c-y> to accept ([y]es) the completion.
-        --    This will auto-import if your LSP supports it.
-        --    This will expand snippets if the LSP sent a snippet.
-        -- 'super-tab' for tab to accept
-        -- 'enter' for enter to accept
-        -- 'none' for no mappings
-        --
-        -- For an understanding of why the 'default' preset is recommended,
-        -- you will need to read `:help ins-completion`
-        --
         -- No, but seriously. Please read `:help ins-completion`, it is really good!
         --
         -- All presets have the following mappings:
@@ -812,36 +893,6 @@ require('lazy').setup({
     },
   },
 
-  { -- You can easily change to a different colorscheme.
-    -- Change the name of the colorscheme plugin below, and then
-    -- change the command in the config to whatever the name of that colorscheme is.
-    --
-    -- If you want to see what colorschemes are already installed, you can use `:Telescope colorscheme`.
-    'ellisonleao/gruvbox.nvim',
-    opts = {
-      pallette_overrides = {},
-    },
-    priority = 1000, -- Make sure to load this before all the other start plugins.
-    config = function()
-      require('gruvbox').setup {
-        contrast = 'hard',
-        palette_overrides = {
-          -- bg
-          dark0_hard = '#000000',
-          -- active line, popovers, debug line
-          dark1 = '#222222',
-          -- used in modals e.g. autocomplete
-          dark2 = '#333333',
-          -- borders and selection
-          dark3 = '#555555',
-          -- line numbers
-          dark4 = '#444444',
-        },
-      }
-      -- Load the colorscheme here.
-      vim.cmd.colorscheme 'gruvbox'
-    end,
-  },
   --floating terminals--
   {
     'nvzone/floaterm',
@@ -943,11 +994,13 @@ require('lazy').setup({
   --
   require 'kickstart.plugins.debug',
   -- require 'kickstart.plugins.indent_line',
-  -- require 'kickstart.plugins.lint',
-  -- require 'kickstart.plugins.autopairs',
+  require 'kickstart.plugins.lint',
+  require 'kickstart.plugins.autopairs',
   require 'kickstart.plugins.neo-tree',
   -- Conflicts with term
-  -- require 'kickstart.plugins.gitsigns', -- adds gitsigns recommend keymaps
+  require 'kickstart.plugins.gitsigns', -- adds gitsigns recommend keymaps
+  require 'custom.plugins.copilot',
+  require 'custom.theme.cyberdream',
 
   -- NOTE: The import below can automatically add your own plugins, configuration, etc from `lua/custom/plugins/*.lua`
   --    This is the easiest way to modularize your config.
