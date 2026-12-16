@@ -156,11 +156,6 @@ return {
             ---@diagnostic enable: undefined-field
           },
           {
-            require('lazy.status').updates,
-            cond = require('lazy.status').has_updates,
-            color = utils.get_hlgroup 'String',
-          },
-          {
             function()
               local icon = ' '
               local status = require('copilot.api').status.data
