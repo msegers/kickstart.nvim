@@ -580,7 +580,7 @@ require('lazy').setup({
         -- But for many setups, the LSP (`ts_ls`) will work just fine
         --
         --
-
+        ruff = {},
         lua_ls = {
           -- cmd = { ... },
           -- filetypes = { ... },
@@ -637,96 +637,26 @@ require('lazy').setup({
     dependencies = { 'nvim-lua/plenary.nvim', 'neovim/nvim-lspconfig' },
     opts = {},
     config = function()
-      -- pnpm-only override of npm root params (safe for npm/yarn projects)
-      -- Safe pnpm-only override for typescript-tools
+      -- make_npm_root_params is an instance method: self is TsserverProvider.
+      -- self.root_dir is a Path object set before this is called in new(),
+      -- so we can use it directly to detect pnpm workspaces.
       local ok, Provider = pcall(require, 'typescript-tools.tsserver_provider')
       if ok then
         local orig = Provider.make_npm_root_params
-
-        -- Resolve a path from whatever the provider passes (table/string/nil)
-        local function ctx_to_dir(ctx)
-          if type(ctx) == 'string' and ctx ~= '' then
-            return ctx
-          elseif type(ctx) == 'table' then
-            -- common fields we might get
-            if type(ctx.root_dir) == 'string' and ctx.root_dir ~= '' then
-              return ctx.root_dir
-            end
-            if type(ctx.cwd) == 'string' and ctx.cwd ~= '' then
-              return ctx.cwd
-            end
-            if ctx.client and ctx.client.config and type(ctx.client.config.root_dir) == 'string' then
-              return ctx.client.config.root_dir
-            end
-            if ctx.workspace_folders and ctx.workspace_folders[1] then
-              local wf = ctx.workspace_folders[1]
-              if type(wf.name) == 'string' and wf.name ~= '' then
-                return wf.name
-              end
-              if type(wf.uri) == 'string' and wf.uri ~= '' then
-                return vim.uri_to_fname(wf.uri)
-              end
-            end
-            if type(ctx.bufnr) == 'number' then
-              local fname = vim.api.nvim_buf_get_name(ctx.bufnr)
-              if fname ~= '' then
-                return vim.fn.fnamemodify(fname, ':p:h')
-              end
-            end
-            if type(ctx[1]) == 'string' and ctx[1] ~= '' then
-              return ctx[1]
-            end
-          end
-          -- last resort: current buffer dir, then cwd
-          local cur = vim.api.nvim_buf_get_name(0)
-          if cur ~= '' then
-            return vim.fn.fnamemodify(cur, ':p:h')
-          end
-          return vim.loop.cwd()
-        end
-
-        local function is_pnpm_root(dir)
-          if type(dir) ~= 'string' or dir == '' then
-            return false
-          end
-          -- Quick markers
+        Provider.make_npm_root_params = function(self)
+          local dir = tostring(self.root_dir or '')
           local found = vim.fs.find({ 'pnpm-workspace.yaml', 'pnpm-lock.yaml' }, { upward = true, path = dir })
           if #found > 0 then
-            return true
-          end
-          -- packageManager: "pnpm@x.y.z" in package.json (optional)
-          local pkg = vim.fs.find('package.json', { upward = true, path = dir })[1]
-          if pkg then
-            local f = io.open(pkg, 'r')
-            if f then
-              local s = f:read '*a' or ''
-              f:close()
-              local okj, obj = pcall(vim.json.decode, s)
-              if okj and type(obj) == 'table' and type(obj.packageManager) == 'string' then
-                if obj.packageManager:match '^pnpm@' then
-                  return true
-                end
-              end
-            end
-          end
-          return false
-        end
-
-        Provider.make_npm_root_params = function(ctx)
-          local dir = ctx_to_dir(ctx)
-          if is_pnpm_root(dir) then
-            -- Use pnpm only for pnpm workspaces
             return 'pnpm', { 'root', '-g' }
           end
-          -- Non-pnpm projects: original behavior (npm/yarn/etc.)
-          return orig(ctx)
+          return orig(self)
         end
       end
 
       require('typescript-tools').setup {
         single_file_support = true,
         settings = {
-          separate_diagnostics_server = true,
+          separate_diagnostic_server = true,
           expose_as_code_action = { 'add_missing_imports', 'remove_unused', 'organize_imports' },
           -- this has a bug with jsx adding braces to components
           complete_function_calls = false,
@@ -735,25 +665,8 @@ require('lazy').setup({
             enable = true,
             filetypes = { 'typescriptreact' },
           },
-          tsserver = {
-            useProjectReferences = true,
-
-            filetypes = {
-              'typescript',
-              'typescriptreact',
-              'javascript',
-              'javascriptreact',
-            },
-          },
         },
       }
-
-      -- local TsserverProvider = require 'typescript-tools.tsserver_provider'
-      --
-      -- TsserverProvider.make_npm_root_params = function()
-      --   local args = { 'root', '-g' }
-      --   return 'pnpm', args
-      -- end
     end,
   },
   { -- Autoformat
@@ -789,7 +702,7 @@ require('lazy').setup({
       formatters_by_ft = {
         lua = { 'stylua' },
         -- Conform can also run multiple formatters sequentially
-        -- python = { "isort", "black" },
+        python = { 'isort', 'black' },
         --
         -- You can use 'stop_after_first' to run the first available formatter from the list
         html = { 'prettierd', 'prettier', stop_after_first = true },
