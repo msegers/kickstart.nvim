@@ -1,9 +1,18 @@
 return {
   'nvim-lualine/lualine.nvim',
   event = 'VeryLazy',
-  dependencies = { 'echasnovski/mini.icons' },
+  dependencies = { 'nvim-tree/nvim-web-devicons' },
   opts = function()
-    local utils = require 'core.utils'
+    local function get_color(group)
+      local highlight = vim.api.nvim_get_hl(0, { name = group, link = false })
+      return highlight.fg and { fg = string.format('#%06x', highlight.fg) } or nil
+    end
+
+    local function get_buffer_count()
+      return #vim.fn.getbufinfo { buflisted = 1 }
+    end
+
+    local utils = { get_hlgroup = get_color }
     local copilot_colors = {
       [''] = utils.get_hlgroup 'Comment',
       ['Normal'] = utils.get_hlgroup 'Comment',
@@ -92,12 +101,10 @@ return {
           },
           {
             function()
-              local buffer_count = require('core.utils').get_buffer_count()
-
-              return '+' .. buffer_count - 1 .. ' '
+              return '+' .. (get_buffer_count() - 1) .. ' '
             end,
             cond = function()
-              return require('core.utils').get_buffer_count() > 1
+              return get_buffer_count() > 1
             end,
             color = utils.get_hlgroup('Operator', nil),
             padding = { left = 0, right = 1 },
@@ -128,8 +135,13 @@ return {
         lualine_x = {
           {
             ---@diagnostic disable: undefined-field
-            require('noice').api.status.mode.get,
+            function()
+              return require('noice').api.status.mode.get()
+            end,
             cond = function()
+              if not package.loaded.noice then
+                return false
+              end
               local ignore = {
                 '-- INSERT --',
                 '-- TERMINAL --',

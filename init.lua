@@ -100,7 +100,14 @@ vim.keymap.set('n', '<leader>dd', '<cmd> lua vim.diagnostic.open_float() <CR>', 
 -- TODO: this needs improvement as it's not really history based
 vim.keymap.set('n', 'gn', ':bnext<cr>', { desc = 'Go to next buffer' })
 vim.keymap.set('n', 'gb', ':bprevious<cr>', { desc = 'Go to previous buffer' })
-vim.keymap.set('', '<leader>bd', ' :w <bar> %bd <bar> e# <bar> bd# <CR><CR>', { desc = 'Close all buffers but this' })
+vim.keymap.set('n', '<leader>bd', function()
+  local current = vim.api.nvim_get_current_buf()
+  for _, buffer in ipairs(vim.api.nvim_list_bufs()) do
+    if buffer ~= current and vim.bo[buffer].buflisted and not vim.bo[buffer].modified and vim.bo[buffer].buftype == '' then
+      vim.api.nvim_buf_delete(buffer, {})
+    end
+  end
+end, { desc = 'Close other unmodified file buffers' })
 
 vim.keymap.set('n', '<leader>t', ':FloatermToggle<CR>', { desc = 'toggle floating terminal' })
 
@@ -219,13 +226,13 @@ require('lazy').setup({
   {
     'folke/noice.nvim',
     event = 'VeryLazy',
+    dependencies = { 'MunifTanjim/nui.nvim' },
     opts = {
       lsp = {
         -- override markdown rendering so that **cmp** and other plugins use **Treesitter**
         override = {
           ['vim.lsp.util.convert_input_to_markdown_lines'] = true,
           ['vim.lsp.util.stylize_markdown'] = true,
-          ['cmp.entry.get_documentation'] = true, -- requires hrsh7th/nvim-cmp
         },
       },
       presets = {
@@ -302,7 +309,9 @@ require('lazy').setup({
         pickers = {
           live_grep = {
             file_ignore_patterns = { 'node_modules', '.git', '.venv', '.next' },
-            additional_args = { '--hidden' },
+            additional_args = function()
+              return { '--hidden' }
+            end,
           },
           find_files = {
             hidden = true,
@@ -616,20 +625,11 @@ require('lazy').setup({
       })
       require('mason-tool-installer').setup { ensure_installed = ensure_installed }
 
-      require('mason-lspconfig').setup {
-        ensure_installed = {}, -- explicitly set to an empty table (Kickstart populates installs via mason-tool-installer)
-        automatic_installation = false,
-        handlers = {
-          function(server_name)
-            local server = servers[server_name] or {}
-            -- This handles overriding only values explicitly passed
-            -- by the server configuration above. Useful when disabling
-            -- certain features of an LSP (for example, turning off formatting for ts_ls)
-            server.capabilities = vim.tbl_deep_extend('force', {}, capabilities, server.capabilities or {})
-            require('lspconfig')[server_name].setup(server)
-          end,
-        },
-      }
+      for server_name, server in pairs(servers) do
+        server.capabilities = vim.tbl_deep_extend('force', {}, capabilities, server.capabilities or {})
+        vim.lsp.config(server_name, server)
+      end
+      require('mason-lspconfig').setup { automatic_enable = vim.tbl_keys(servers) }
     end,
   },
   {
@@ -646,7 +646,7 @@ require('lazy').setup({
         Provider.make_npm_root_params = function(self)
           local dir = tostring(self.root_dir or '')
           local found = vim.fs.find({ 'pnpm-workspace.yaml', 'pnpm-lock.yaml' }, { upward = true, path = dir })
-          if #found > 0 then
+          if #found > 0 and vim.fn.executable 'pnpm' == 1 then
             return 'pnpm', { 'root', '-g' }
           end
           return orig(self)
@@ -913,6 +913,7 @@ require('lazy').setup({
   -- Conflicts with term
   require 'kickstart.plugins.gitsigns', -- adds gitsigns recommend keymaps
   require 'custom.plugins.copilot',
+  require 'custom.plugins.lualine',
   require 'custom.theme.cyberdream',
 
   -- NOTE: The import below can automatically add your own plugins, configuration, etc from `lua/custom/plugins/*.lua`
